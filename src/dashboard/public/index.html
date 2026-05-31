@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>API Contract Studio</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f5f5; }
+    .header { background: #2196F3; color: white; padding: 20px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+    .header h1 { font-size: 24px; }
+    .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+    .card { background: white; border-radius: 8px; padding: 20px; margin-bottom: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px; }
+    .stat { text-align: center; padding: 15px; background: #f9f9f9; border-radius: 6px; }
+    .stat-value { font-size: 32px; font-weight: bold; color: #2196F3; }
+    .stat-label { color: #666; margin-top: 5px; }
+    .form-group { margin-bottom: 15px; }
+    .form-group label { display: block; margin-bottom: 5px; font-weight: 500; }
+    .form-group textarea { width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 4px; font-family: monospace; }
+    .btn { background: #2196F3; color: white; border: none; padding: 10px 20px; border-radius: 4px; cursor: pointer; font-size: 14px; }
+    .btn:hover { background: #1976D2; }
+    .history-item { padding: 15px; border-bottom: 1px solid #eee; cursor: pointer; }
+    .history-item:hover { background: #f9f9f9; }
+    .change { padding: 10px; margin: 5px 0; border-left: 3px solid #ccc; background: #f9f9f9; }
+    .change.breaking { border-left-color: #f44336; background: #ffebee; }
+    .badge { display: inline-block; padding: 3px 8px; border-radius: 3px; font-size: 12px; font-weight: 500; }
+    .badge.breaking { background: #f44336; color: white; }
+    .badge.safe { background: #4CAF50; color: white; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1>API Contract Studio</h1>
+  </div>
+  <div class="container">
+    <div class="card">
+      <h2>Statistics</h2>
+      <div class="stats" id="stats">
+        <div class="stat">
+          <div class="stat-value" id="totalDiffs">0</div>
+          <div class="stat-label">Total Diffs</div>
+        </div>
+        <div class="stat">
+          <div class="stat-value" id="totalChanges">0</div>
+          <div class="stat-label">Total Changes</div>
+        </div>
+        <div class="stat">
+          <div class="stat-value" id="totalBreaking">0</div>
+          <div class="stat-label">Breaking Changes</div>
+        </div>
+        <div class="stat">
+          <div class="stat-value" id="avgChanges">0</div>
+          <div class="stat-label">Avg Changes/Diff</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>New Diff</h2>
+      <div class="form-group">
+        <label>Base Contract (JSON/YAML)</label>
+        <textarea id="baseContract" rows="8" placeholder="Paste your base contract here..."></textarea>
+      </div>
+      <div class="form-group">
+        <label>Head Contract (JSON/YAML)</label>
+        <textarea id="headContract" rows="8" placeholder="Paste your head contract here..."></textarea>
+      </div>
+      <button class="btn" onclick="runDiff()">Run Diff</button>
+    </div>
+
+    <div class="card" id="resultsCard" style="display: none;">
+      <h2>Results</h2>
+      <div id="results"></div>
+    </div>
+
+    <div class="card">
+      <h2>History</h2>
+      <div id="history"></div>
+    </div>
+  </div>
+
+  <script>
+    async function loadStats() {
+      const res = await fetch('/api/stats');
+      const stats = await res.json();
+      document.getElementById('totalDiffs').textContent = stats.totalDiffs;
+      document.getElementById('totalChanges').textContent = stats.totalChanges;
+      document.getElementById('totalBreaking').textContent = stats.totalBreaking;
+      document.getElementById('avgChanges').textContent = stats.averageChangesPerDiff.toFixed(1);
+    }
+
+    async function loadHistory() {
+      const res = await fetch('/api/history');
+      const history = await res.json();
+      const container = document.getElementById('history');
+      container.innerHTML = history.map(item => \`
+        <div class="history-item" onclick="loadDiff('\${item.id}')">
+          <strong>\${new Date(item.timestamp).toLocaleString()}</strong>
+          <span class="badge \${item.summary.breaking > 0 ? 'breaking' : 'safe'}">
+            \${item.summary.breaking} breaking
+          </span>
+          <span>\${item.summary.total} total changes</span>
+        </div>
+      \`).join('');
+    }
+
+    async function runDiff() {
+      const baseContract = document.getElementById('baseContract').value;
+      const headContract = document.getElementById('headContract').value;
+
+      const res = await fetch('/api/diff', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ baseContract, headContract })
+      });
+
+      const data = await res.json();
+      displayResults(data);
+      loadStats();
+      loadHistory();
+    }
+
+    function displayResults(data) {
+      const card = document.getElementById('resultsCard');
+      const container = document.getElementById('results');
+      
+      card.style.display = 'block';
+      container.innerHTML = \`
+        <p><strong>Total Changes:</strong> \${data.summary.total}</p>
+        <p><strong>Breaking Changes:</strong> \${data.summary.breaking}</p>
+        <p><strong>Non-Breaking Changes:</strong> \${data.summary.nonBreaking}</p>
+        <h3>Changes</h3>
+        \${data.result.changes.map(change => \`
+          <div class="change \${data.breakingChanges.includes(change) ? 'breaking' : ''}">
+            <strong>\${change.type}</strong>: \${change.path}
+            \${change.description ? \`<p>\${change.description}</p>\` : ''}
+          </div>
+        \`).join('')}
+      \`;
+    }
+
+    async function loadDiff(id) {
+      const res = await fetch(\`/api/history/\${id}\`);
+      const data = await res.json();
+      displayResults(data);
+    }
+
+    loadStats();
+    loadHistory();
+  </script>
+</body>
+</html>
